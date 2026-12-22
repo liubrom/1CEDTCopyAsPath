@@ -42,6 +42,7 @@
                   <count value="1"/>
                   <iterate ifEmpty="false">
                      <test
+                           forcePluginActivation="true"
                            property="ru.cursor.edt.copypath.ui.isSupported"
                            value="true">
                      </test>

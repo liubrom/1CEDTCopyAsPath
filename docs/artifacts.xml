@@ -1,8 +1,8 @@
 <?xml version='1.0' encoding='UTF-8'?>
 <?artifactRepository version='1.1.0'?>
-<repository name='Copy As Path for 1C:EDT 1.1.0' type='org.eclipse.equinox.p2.artifact.repository.simpleRepository' version='1'>
+<repository name='Copy As Path for 1C:EDT 1.2.0' type='org.eclipse.equinox.p2.artifact.repository.simpleRepository' version='1'>
   <properties size='2'>
-    <property name='p2.timestamp' value='1783349005648'/>
+    <property name='p2.timestamp' value='1797920493820'/>
     <property name='p2.compressed' value='false'/>
   </properties>
   <mappings size='3'>
@@ -11,18 +11,18 @@
     <rule filter='(&amp; (classifier=org.eclipse.update.feature))' output='${repoUrl}/features/${id}_${version}.jar'/>
   </mappings>
   <artifacts size='2'>
-    <artifact classifier='osgi.bundle' id='ru.cursor.edt.copypath.ui' version='1.1.0'>
+    <artifact classifier='osgi.bundle' id='ru.cursor.edt.copypath.ui' version='1.2.0'>
       <properties size='3'>
-        <property name='artifact.size' value='70960'/>
-        <property name='download.size' value='70960'/>
-        <property name='download.checksum.sha-256' value='156c6e70e00ec7837087b7dd56eb4c4705896081e14288f785d597f13137e650'/>
+        <property name='artifact.size' value='67897'/>
+        <property name='download.size' value='67897'/>
+        <property name='download.checksum.sha-256' value='9c49e66995db383be5e39ad94e36e2437be7c2e0453bb9001d6d5aaa316c5964'/>
       </properties>
     </artifact>
-    <artifact classifier='org.eclipse.update.feature' id='ru.cursor.edt.copypath.feature' version='1.1.0'>
+    <artifact classifier='org.eclipse.update.feature' id='ru.cursor.edt.copypath.feature' version='1.2.0'>
       <properties size='3'>
-        <property name='artifact.size' value='1189'/>
-        <property name='download.size' value='1189'/>
-        <property name='download.checksum.sha-256' value='b8da4e47e19b7dd8e28ff03eee460d4c72a3e7e181b8d39d7a0bf906ae1df4af'/>
+        <property name='artifact.size' value='1171'/>
+        <property name='download.size' value='1171'/>
+        <property name='download.checksum.sha-256' value='83a6cdb93686f6e51d4c321e335c3a0d176b30d153ebbba758be0ec8f9858297'/>
       </properties>
     </artifact>
   </artifacts>

@@ -36,7 +36,7 @@ public final class MetadataSelectionResolver
 
     public static ResolvedSelection resolve(ISelection selection)
     {
-        if (!(selection instanceof IStructuredSelection structured) || structured.isEmpty())
+        if (!(selection instanceof IStructuredSelection structured) || structured.size() != 1)
         {
             return null;
         }
@@ -51,7 +51,7 @@ public final class MetadataSelectionResolver
     {
         if (receiver instanceof IStructuredSelection structured)
         {
-            if (structured.isEmpty())
+            if (structured.size() != 1)
             {
                 return null;
             }
@@ -65,20 +65,7 @@ public final class MetadataSelectionResolver
      */
     public static ResolvedSelection resolveForPropertyTest(Object receiver)
     {
-        Object element = unwrapMenuReceiver(receiver);
-        if (element != null)
-        {
-            ResolvedSelection resolved = resolveElement(element);
-            if (resolved != null)
-            {
-                return resolved;
-            }
-        }
-        if (receiver != null && receiver != element)
-        {
-            return resolveElement(receiver);
-        }
-        return null;
+        return resolveElement(unwrapMenuReceiver(receiver));
     }
 
     /**
@@ -87,10 +74,11 @@ public final class MetadataSelectionResolver
      */
     public static ResolvedSelection resolveForFill()
     {
-        ResolvedSelection fromMenu = resolveActiveMenuSelection();
-        if (fromMenu != null)
+        Object menuSelection = activeMenuSelection();
+        if (menuSelection instanceof ISelection selection && !selection.isEmpty()
+            || menuSelection instanceof Collection<?> collection && !collection.isEmpty())
         {
-            return fromMenu;
+            return resolveMenuSelection(menuSelection);
         }
         IWorkbenchWindow window = PlatformUI.getWorkbench().getActiveWorkbenchWindow();
         if (window == null)
@@ -102,20 +90,10 @@ public final class MetadataSelectionResolver
 
     public static ResolvedSelection resolveActiveNavigatorSelection()
     {
-        ResolvedSelection fromMenu = resolveActiveMenuSelection();
-        if (fromMenu != null)
-        {
-            return fromMenu;
-        }
-        IWorkbenchWindow window = PlatformUI.getWorkbench().getActiveWorkbenchWindow();
-        if (window == null)
-        {
-            return null;
-        }
-        return resolve(window.getSelectionService().getSelection());
+        return resolveForFill();
     }
 
-    private static ResolvedSelection resolveActiveMenuSelection()
+    private static Object activeMenuSelection()
     {
         if (Boolean.TRUE.equals(RESOLVING_MENU_SELECTION.get()))
         {
@@ -142,7 +120,7 @@ public final class MetadataSelectionResolver
             }
             Object menuSelection = evaluationService.getCurrentState().getVariable(ISources.ACTIVE_MENU_SELECTION_NAME);
             CopyPathDebugLog.log("menu-selection", "activeMenuSelection=" + CopyPathDebugLog.describe(menuSelection)); //$NON-NLS-1$ //$NON-NLS-2$
-            return resolveMenuSelection(menuSelection);
+            return menuSelection;
         }
         finally
         {
@@ -156,7 +134,7 @@ public final class MetadataSelectionResolver
         {
             return resolve(selection);
         }
-        if (menuSelection instanceof Collection<?> collection && !collection.isEmpty())
+        if (menuSelection instanceof Collection<?> collection && collection.size() == 1)
         {
             return resolveElement(collection.iterator().next());
         }
@@ -165,12 +143,8 @@ public final class MetadataSelectionResolver
 
     public static ResolvedSelection resolveElement(Object element)
     {
-        Object unwrapped = unwrapMenuReceiver(element);
-        if (unwrapped != null && unwrapped != element)
-        {
-            element = unwrapped;
-        }
-        if (element instanceof IProject)
+        element = unwrapMenuReceiver(element);
+        if (element == null || element instanceof IProject)
         {
             return null;
         }
@@ -182,6 +156,10 @@ public final class MetadataSelectionResolver
         if (eObject == null)
         {
             return null;
+        }
+        if (eObject instanceof AbstractForm && eObject.eContainer() instanceof BasicForm form)
+        {
+            eObject = form;
         }
         SelectionKind kind = detectKind(eObject);
         if (kind == SelectionKind.UNSUPPORTED)
@@ -262,55 +240,24 @@ public final class MetadataSelectionResolver
         {
             return SelectionKind.MODULE;
         }
-        if (MetadataObjectClassifier.isSubElement(eObject, "forms") || isFormContext(eObject)) //$NON-NLS-1$
-        {
-            return SelectionKind.FORM;
-        }
-        if (MetadataObjectClassifier.isSubElement(eObject, "commands") || isCommandContext(eObject)) //$NON-NLS-1$
-        {
-            return SelectionKind.COMMAND;
-        }
-        if (MetadataObjectClassifier.isSubElement(eObject, "templates") || isTemplateContext(eObject)) //$NON-NLS-1$
-        {
-            return SelectionKind.TEMPLATE;
-        }
         if (MetadataObjectClassifier.isTopLevelMetadataObject(eObject))
         {
             return SelectionKind.METADATA_ROOT;
         }
-        SelectionKind fileIndexKind = ObjectFileIndex.detectSubElementKind(eObject);
-        if (fileIndexKind != null)
+        if (MetadataObjectClassifier.isSubElement(eObject, "forms") || eObject instanceof BasicForm
+            || eObject instanceof AbstractForm)
         {
-            return fileIndexKind;
+            return SelectionKind.FORM;
+        }
+        if (MetadataObjectClassifier.isSubElement(eObject, "commands") || eObject instanceof BasicCommand)
+        {
+            return SelectionKind.COMMAND;
+        }
+        if (MetadataObjectClassifier.isSubElement(eObject, "templates") || eObject instanceof BasicTemplate)
+        {
+            return SelectionKind.TEMPLATE;
         }
         return SelectionKind.UNSUPPORTED;
-    }
-
-    private static boolean isFormContext(EObject eObject)
-    {
-        if (eObject instanceof BasicForm || eObject instanceof AbstractForm)
-        {
-            return true;
-        }
-        return PathResolver.isFormStorageContext(eObject);
-    }
-
-    private static boolean isCommandContext(EObject eObject)
-    {
-        if (eObject instanceof BasicCommand)
-        {
-            return true;
-        }
-        return PathResolver.isCommandStorageContext(eObject);
-    }
-
-    private static boolean isTemplateContext(EObject eObject)
-    {
-        if (eObject instanceof BasicTemplate)
-        {
-            return true;
-        }
-        return PathResolver.isTemplateStorageContext(eObject);
     }
 
     public static final class ResolvedSelection

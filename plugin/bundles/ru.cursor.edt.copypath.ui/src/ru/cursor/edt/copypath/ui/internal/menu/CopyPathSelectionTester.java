@@ -43,7 +43,6 @@ public class CopyPathSelectionTester extends PropertyTester
             MetadataSelectionResolver.resolveForPropertyTest(receiver);
         if (resolved == null)
         {
-            ContextMenuSelectionCache.clear();
             CopyPathDebugLog.log("tester", "supported=false (no context)"); //$NON-NLS-1$ //$NON-NLS-2$
             return false;
         }
@@ -51,7 +50,6 @@ public class CopyPathSelectionTester extends PropertyTester
         {
             if (!NavigatorAdapterSupport.isMetadataCollectionFolderAdapter(resolved.getSource()))
             {
-                ContextMenuSelectionCache.clear();
                 CopyPathDebugLog.log("tester", "supported=false (not collection folder)"); //$NON-NLS-1$ //$NON-NLS-2$
                 return false;
             }
@@ -61,18 +59,15 @@ public class CopyPathSelectionTester extends PropertyTester
             EObject eObject = resolved.getEObject();
             if (eObject == null || MetadataObjectClassifier.isNonFileMetadataNode(eObject))
             {
-                ContextMenuSelectionCache.clear();
                 CopyPathDebugLog.log("tester", "supported=false (non-file node)"); //$NON-NLS-1$ //$NON-NLS-2$
                 return false;
             }
         }
         if (!PathCatalogBuilder.hasEntries(resolved))
         {
-            ContextMenuSelectionCache.clear();
             CopyPathDebugLog.log("tester", "supported=false (no paths), kind=" + resolved.getKind()); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
             return false;
         }
-        ContextMenuSelectionCache.rememberSelection(resolved);
         CopyPathDebugLog.log("tester", "supported=true, kind=" + resolved.getKind()); //$NON-NLS-1$ //$NON-NLS-2$
         return true;
     }

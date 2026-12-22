@@ -11,7 +11,6 @@ import ru.cursor.edt.copypath.ui.internal.debug.CopyPathDebugLog;
 import ru.cursor.edt.copypath.ui.internal.path.CopyPathClipboard;
 import ru.cursor.edt.copypath.ui.internal.path.MenuEntry;
 import ru.cursor.edt.copypath.ui.internal.path.MetadataSelectionResolver;
-import ru.cursor.edt.copypath.ui.internal.path.ObjectFileIndexCache;
 import ru.cursor.edt.copypath.ui.internal.path.PathCatalogBuilder;
 
 import java.util.List;
@@ -36,7 +35,6 @@ public class CopyPathDynamicMenu extends ContributionItem
     @Override
     public void fill(Menu menu, int index)
     {
-        ObjectFileIndexCache.beginSession();
         try
         {
             List<MenuEntry> menuEntries = resolveMenuEntries();
@@ -64,11 +62,6 @@ public class CopyPathDynamicMenu extends ContributionItem
                     }
                 }
                 previousGroup = entry.getGroup();
-                String clipboardText = prepareClipboardText(entry);
-                if (clipboardText == null || clipboardText.isEmpty())
-                {
-                    continue;
-                }
                 MenuItem item = insertIndex < 0
                     ? new MenuItem(menu, SWT.PUSH)
                     : new MenuItem(menu, SWT.PUSH, insertIndex++);
@@ -78,7 +71,11 @@ public class CopyPathDynamicMenu extends ContributionItem
                     @Override
                     public void widgetSelected(SelectionEvent event)
                     {
-                        CopyPathClipboard.copyText(clipboardText);
+                        String clipboardText = prepareClipboardText(entry);
+                        if (clipboardText != null && !clipboardText.isEmpty())
+                        {
+                            CopyPathClipboard.copyText(clipboardText);
+                        }
                     }
                 });
             }
@@ -86,10 +83,6 @@ public class CopyPathDynamicMenu extends ContributionItem
         catch (RuntimeException e)
         {
             CopyPathDebugLog.log("fill-error", e.getClass().getSimpleName() + ": " + e.getMessage()); //$NON-NLS-1$ //$NON-NLS-2$
-        }
-        finally
-        {
-            ObjectFileIndexCache.endSession();
         }
     }
 
@@ -101,16 +94,7 @@ public class CopyPathDynamicMenu extends ContributionItem
 
     private List<MenuEntry> resolveMenuEntries()
     {
-        MetadataSelectionResolver.ResolvedSelection selection = ContextMenuSelectionCache.takeSelection();
-        if (selection == null)
-        {
-            CopyPathDebugLog.log("fill", "resolve start"); //$NON-NLS-1$ //$NON-NLS-2$
-            selection = MetadataSelectionResolver.resolveForFill();
-        }
-        else
-        {
-            CopyPathDebugLog.log("fill", "source=cache, kind=" + selection.getKind()); //$NON-NLS-1$ //$NON-NLS-2$
-        }
+        MetadataSelectionResolver.ResolvedSelection selection = MetadataSelectionResolver.resolveForFill();
         if (selection == null)
         {
             CopyPathDebugLog.log("fill", "selection=null"); //$NON-NLS-1$ //$NON-NLS-2$

@@ -1,7 +1,5 @@
 package ru.cursor.edt.copypath.ui.internal.path;
 
-import com._1c.g5.v8.dt.bsl.model.Module;
-import com._1c.g5.v8.dt.metadata.mdclass.Configuration;
 import com._1c.g5.v8.dt.metadata.mdclass.MdObject;
 import org.eclipse.emf.ecore.EObject;
 
@@ -23,19 +21,21 @@ import java.util.stream.Stream;
 public final class ObjectFileIndex
 {
     private final String objectFolder;
-    private final List<String> allFiles;
+    private final List<String> otherRootFiles;
+    private final boolean hasMoreThanMetadataFile;
     private final String metadataFile;
     private final Map<String, String> rootModules;
     private final Map<String, String> formFolders;
     private final Map<String, String> commandFolders;
     private final Map<String, String> templateFolders;
 
-    private ObjectFileIndex(String objectFolder, List<String> allFiles, String metadataFile,
+    private ObjectFileIndex(String objectFolder, List<String> otherRootFiles, boolean hasMoreThanMetadataFile, String metadataFile,
         Map<String, String> rootModules, Map<String, String> formFolders,
         Map<String, String> commandFolders, Map<String, String> templateFolders)
     {
         this.objectFolder = objectFolder;
-        this.allFiles = allFiles;
+        this.otherRootFiles = otherRootFiles;
+        this.hasMoreThanMetadataFile = hasMoreThanMetadataFile;
         this.metadataFile = metadataFile;
         this.rootModules = rootModules;
         this.formFolders = formFolders;
@@ -54,33 +54,32 @@ public final class ObjectFileIndex
         {
             return empty();
         }
-        List<String> allFiles = new ArrayList<>();
-        collectFiles(root, allFiles);
-        Collections.sort(allFiles);
-
-        String metadataFile = null;
+        List<String> files = directFiles(objectFolderPath);
+        String metadataFile = ObjectFileIndex.findFileInFolder(objectFolderPath, root.getFileName() + ".mdo");
         Map<String, String> rootModules = new LinkedHashMap<>();
-        for (String file : allFiles)
+        List<String> otherFiles = new ArrayList<>();
+        for (String file : files)
         {
-            Path path = Path.of(file);
-            if (!root.equals(path.getParent()))
+            String name = Path.of(file).getFileName().toString();
+            if (file.equals(metadataFile))
             {
                 continue;
             }
-            String name = path.getFileName().toString();
-            if (name.endsWith(".mdo")) //$NON-NLS-1$
-            {
-                metadataFile = file;
-            }
-            else if (name.endsWith(".bsl")) //$NON-NLS-1$
+            if (name.endsWith(".bsl"))
             {
                 rootModules.put(name, file);
             }
+            else
+            {
+                otherFiles.add(file);
+            }
         }
+        boolean moreFiles = files.size() > 1 || hasFolders(root);
 
         return new ObjectFileIndex(
             objectFolderPath,
-            allFiles,
+            otherFiles,
+            moreFiles,
             metadataFile,
             rootModules,
             collectSubFolders(root.resolve(MetadataCollectionDirs.FORMS)),
@@ -88,63 +87,39 @@ public final class ObjectFileIndex
             collectSubFolders(root.resolve(MetadataCollectionDirs.TEMPLATES)));
     }
 
-    public static ObjectFileIndex scanCached(String objectFolderPath)
-    {
-        return ObjectFileIndexCache.scan(objectFolderPath);
-    }
-
     /**
      * Владелец подчинённого элемента (документ, отчёт и т.д.) — подъём по {@code eContainer()}.
      */
     public static EObject findOwnerMetadataObject(EObject eObject)
     {
-        EObject owner = null;
-        EObject current = eObject;
+        EObject current = eObject.eContainer();
         while (current != null)
         {
-            if (current instanceof MdObject mdObject && !(mdObject instanceof Configuration))
+            if (MetadataObjectClassifier.isTopLevelMetadataObject(current))
             {
-                if (!MetadataObjectClassifier.isNonFileMetadataNode(current)
-                    && !MetadataObjectClassifier.isAnySubElement(current))
-                {
-                    owner = current;
-                }
+                return current;
             }
             current = current.eContainer();
-        }
-        return owner;
-    }
-
-    /**
-     * Папка объекта на диске без тяжёлого {@link PathResolver} для форм/команд/макетов.
-     */
-    public static String locateOwnerObjectFolder(EObject owner)
-    {
-        if (owner == null)
-        {
-            return null;
-        }
-        String fromEmf = EmfStorageRelativePath.topObjectFolderAbsolute(owner);
-        if (MetadataObjectFolderLocator.isObjectRootFolder(fromEmf))
-        {
-            return fromEmf;
-        }
-        String fromLocator = MetadataObjectFolderLocator.locateObjectFolder(owner);
-        if (MetadataObjectFolderLocator.isObjectRootFolder(fromLocator))
-        {
-            return fromLocator;
         }
         return null;
     }
 
+    /**
+     * Папка с собственным .mdo выбранного объекта.
+     */
+    public static String locateOwnerObjectFolder(EObject owner)
+    {
+        return MetadataObjectFolderLocator.locateObjectFolder(owner);
+    }
+
     public static ObjectFileIndex empty()
     {
-        return new ObjectFileIndex(null, List.of(), null, Map.of(), Map.of(), Map.of(), Map.of());
+        return new ObjectFileIndex(null, List.of(), false, null, Map.of(), Map.of(), Map.of(), Map.of());
     }
 
     public boolean isEmpty()
     {
-        return objectFolder == null || allFiles.isEmpty();
+        return objectFolder == null || metadataFile == null;
     }
 
     public String getObjectFolder()
@@ -154,7 +129,52 @@ public final class ObjectFileIndex
 
     public List<String> getAllFiles()
     {
-        return allFiles;
+        if (objectFolder == null)
+        {
+            return List.of();
+        }
+        List<String> files = new ArrayList<>();
+        collectFiles(Path.of(objectFolder), files);
+        Collections.sort(files);
+        return files;
+    }
+
+    public List<String> getOtherRootFiles()
+    {
+        return otherRootFiles;
+    }
+
+    public boolean hasMoreThanMetadataFile()
+    {
+        return hasMoreThanMetadataFile;
+    }
+
+    public static List<String> directFiles(String folderPath)
+    {
+        if (folderPath == null)
+        {
+            return List.of();
+        }
+        try (Stream<Path> stream = Files.list(Path.of(folderPath)))
+        {
+            return stream.filter(Files::isRegularFile).map(Path::toString).sorted().toList();
+        }
+        catch (IOException e)
+        {
+            return List.of();
+        }
+    }
+
+    private static boolean hasFolders(Path folder)
+    {
+        try (Stream<Path> stream = Files.list(folder))
+        {
+            return stream.anyMatch(Files::isDirectory);
+        }
+        catch (IOException e)
+        {
+            return false;
+        }
     }
 
     public String getMetadataFile()
@@ -284,38 +304,6 @@ public final class ObjectFileIndex
         {
             return null;
         }
-    }
-
-    public static SelectionKind detectSubElementKind(EObject eObject)
-    {
-        if (MetadataObjectClassifier.isTopLevelMetadataObject(eObject))
-        {
-            return null;
-        }
-        EObject owner = findOwnerMetadataObject(eObject);
-        String objectFolder = locateOwnerObjectFolder(owner);
-        if (objectFolder == null)
-        {
-            return null;
-        }
-        String name = metadataName(eObject);
-        if (name == null || name.isBlank())
-        {
-            return null;
-        }
-        if (findSubElementFolderPath(objectFolder, MetadataCollectionDirs.FORMS, name) != null)
-        {
-            return SelectionKind.FORM;
-        }
-        if (findSubElementFolderPath(objectFolder, MetadataCollectionDirs.COMMANDS, name) != null)
-        {
-            return SelectionKind.COMMAND;
-        }
-        if (findSubElementFolderPath(objectFolder, MetadataCollectionDirs.TEMPLATES, name) != null)
-        {
-            return SelectionKind.TEMPLATE;
-        }
-        return null;
     }
 
     public static String findSubElementFolderPath(String objectFolder, String subDirName, String elementName)

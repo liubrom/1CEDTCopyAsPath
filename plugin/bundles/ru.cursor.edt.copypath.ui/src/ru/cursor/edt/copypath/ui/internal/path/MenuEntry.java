@@ -1,8 +1,7 @@
 package ru.cursor.edt.copypath.ui.internal.path;
 
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
+import java.util.function.Supplier;
 
 public final class MenuEntry
 {
@@ -24,10 +23,10 @@ public final class MenuEntry
     }
 
     private final String label;
-    private final List<String> paths;
+    private final Supplier<List<String>> paths;
     private final MenuGroup group;
 
-    private MenuEntry(String label, List<String> paths, MenuGroup group)
+    private MenuEntry(String label, Supplier<List<String>> paths, MenuGroup group)
     {
         this.label = label;
         this.paths = paths;
@@ -41,9 +40,7 @@ public final class MenuEntry
 
     public static MenuEntry action(String label, String path, MenuGroup group)
     {
-        List<String> paths = new ArrayList<>();
-        paths.add(path);
-        return new MenuEntry(label, Collections.unmodifiableList(paths), group);
+        return new MenuEntry(label, () -> List.of(path), group);
     }
 
     public static MenuEntry action(String label, List<String> paths)
@@ -53,7 +50,13 @@ public final class MenuEntry
 
     public static MenuEntry action(String label, List<String> paths, MenuGroup group)
     {
-        return new MenuEntry(label, Collections.unmodifiableList(new ArrayList<>(paths)), group);
+        List<String> immutablePaths = List.copyOf(paths);
+        return new MenuEntry(label, () -> immutablePaths, group);
+    }
+
+    public static MenuEntry action(String label, Supplier<List<String>> paths, MenuGroup group)
+    {
+        return new MenuEntry(label, paths, group);
     }
 
     public String getLabel()
@@ -63,7 +66,7 @@ public final class MenuEntry
 
     public List<String> getPaths()
     {
-        return paths;
+        return paths.get();
     }
 
     public MenuGroup getGroup()

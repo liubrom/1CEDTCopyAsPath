@@ -14,7 +14,8 @@ public final class MetadataObjectClassifier
         "chartsOfCalculationTypes", "commonModules", "commonCommands", "commonForms", "commonTemplates", //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$
         "constants", "documentJournals", "filterCriteria", "settingsStorages", "webServices", //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$
         "httpServices", "wsReferences", "roles", "scheduledJobs", "sessionParameters", //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$
-        "definedTypes", "functionalOptions", "bots", "integrationServices" //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
+        "definedTypes", "functionalOptions", "bots", "integrationServices",
+        "externalReports", "externalDataProcessors", "subsystems", "commonAttributes", "commandGroups" //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
     };
 
     private static final String[] SUB_ELEMENT_FEATURES = {
@@ -27,13 +28,7 @@ public final class MetadataObjectClassifier
 
     public static boolean isNonFileMetadataNode(EObject eObject)
     {
-        if (eObject instanceof com._1c.g5.v8.dt.metadata.mdclass.BasicTabularSection
-            || eObject instanceof com._1c.g5.v8.dt.metadata.mdclass.Subsystem
-            || eObject instanceof com._1c.g5.v8.dt.metadata.mdclass.CommandGroup)
-        {
-            return true;
-        }
-        if (eObject instanceof com._1c.g5.v8.dt.metadata.mdclass.CommonAttribute)
+        if (eObject instanceof com._1c.g5.v8.dt.metadata.mdclass.BasicTabularSection)
         {
             return true;
         }
@@ -42,7 +37,7 @@ public final class MetadataObjectClassifier
         {
             return true;
         }
-        if (simpleName.endsWith("Attribute")) //$NON-NLS-1$
+        if (simpleName.endsWith("Attribute") && !(eObject instanceof com._1c.g5.v8.dt.metadata.mdclass.CommonAttribute)) //$NON-NLS-1$
         {
             return true;
         }
@@ -104,8 +99,8 @@ public final class MetadataObjectClassifier
         {
             return true;
         }
-        String folder = MetadataObjectFolderLocator.locateObjectFolder(eObject);
-        return MetadataObjectFolderLocator.isObjectRootFolder(folder);
+        // Detached roots are recognized by their own metadata file.
+        return eObject.eContainer() == null && MetadataObjectFolderLocator.locateObjectFolder(eObject) != null;
     }
 
     private static boolean isDirectMetadataCollectionItem(EObject eObject)

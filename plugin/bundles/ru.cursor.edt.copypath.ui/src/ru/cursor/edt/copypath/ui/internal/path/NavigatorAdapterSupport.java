@@ -40,7 +40,7 @@ public final class NavigatorAdapterSupport
         {
             return false;
         }
-        if (isAssignableFrom(element, COLLECTION_ADAPTER_CLASS))
+        if (isAssignableFrom(element, COLLECTION_ADAPTER_CLASS) || isSubElementFolderAdapter(element))
         {
             return true;
         }
@@ -110,12 +110,7 @@ public final class NavigatorAdapterSupport
             {
                 return null;
             }
-            String fromApi = collectionFolderPath(eObject, eReference);
-            if (fromApi != null)
-            {
-                return fromApi;
-            }
-            return collectionFolderPathFallback(eObject, eReference);
+            return collectionFolderPath(adapter, eObject, eReference);
         }
         catch (ReflectiveOperationException e)
         {
@@ -147,7 +142,7 @@ public final class NavigatorAdapterSupport
             return null;
         }
         IFolder folder = project.getFolder(new Path(MetadataCollectionDirs.SRC).append(collectionDir));
-        return folder.exists() ? folder.getLocation().toOSString() : null;
+        return folder.exists() && folder.getLocation() != null ? folder.getLocation().toOSString() : null;
     }
 
     private static String externalCollectionDirName(Object adapter)
@@ -291,47 +286,39 @@ public final class NavigatorAdapterSupport
         return project != null && project.exists() ? project : null;
     }
 
-    private static String collectionFolderPath(EObject model, EReference feature)
+    private static String collectionFolderPath(Object adapter, EObject model, EReference feature)
     {
-        var activator = ru.cursor.edt.copypath.ui.internal.Activator.getDefault();
-        if (activator == null || activator.getFileSystemSupportProvider() == null
-            || activator.getResourceLookup() == null)
+        String featureName = feature.getName();
+        if (model instanceof com._1c.g5.v8.dt.metadata.mdclass.Configuration)
+        {
+            String collectionDir = MetadataCollectionDirs.dirForFeatureName(featureName);
+            IProject project = resolveProjectFromAdapter(adapter);
+            if (collectionDir == null || project == null || !project.exists())
+            {
+                return null;
+            }
+            IFolder folder = project.getFolder(new Path(MetadataCollectionDirs.SRC).append(collectionDir));
+            return folder.exists() && folder.getLocation() != null ? folder.getLocation().toOSString() : null;
+        }
+        String childDirectory = switch (featureName)
+        {
+            case "forms" -> MetadataCollectionDirs.FORMS;
+            case "commands" -> MetadataCollectionDirs.COMMANDS;
+            case "templates" -> MetadataCollectionDirs.TEMPLATES;
+            case "subsystems" -> "Subsystems";
+            default -> null;
+        };
+        if (childDirectory == null || !MetadataObjectClassifier.isTopLevelMetadataObject(model))
         {
             return null;
         }
-        var project = activator.getResourceLookup().getProject(model);
-        if (project == null)
+        String root = ObjectFileIndex.locateOwnerObjectFolder(model);
+        if (root == null)
         {
             return null;
         }
-        var support = activator.getFileSystemSupportProvider().getProjectFileSystemSupport(project);
-        if (support == null)
-        {
-            return null;
-        }
-        var path = support.getPath(model, feature);
-        return PathResolver.resolveProjectResourcePath(model, path);
-    }
-
-    private static String collectionFolderPathFallback(EObject model, EReference feature)
-    {
-        String collectionDir = MetadataCollectionDirs.dirForFeatureName(feature.getName());
-        if (collectionDir == null)
-        {
-            return null;
-        }
-        var activator = ru.cursor.edt.copypath.ui.internal.Activator.getDefault();
-        if (activator == null || activator.getResourceLookup() == null)
-        {
-            return null;
-        }
-        IProject project = activator.getResourceLookup().getProject(model);
-        if (project == null || !project.exists())
-        {
-            return null;
-        }
-        IFolder folder = project.getFolder(new Path(MetadataCollectionDirs.SRC).append(collectionDir));
-        return folder.exists() ? folder.getLocation().toOSString() : null;
+        java.nio.file.Path folder = java.nio.file.Path.of(root, childDirectory);
+        return java.nio.file.Files.isDirectory(folder) ? folder.toString() : null;
     }
 
     private static boolean isAssignableFrom(Object element, String className)

@@ -93,10 +93,10 @@ public final class EmfStorageRelativePath
             return null;
         }
         List<String> segments = splitPath(rel);
-        int subDirIdx = indexOfSegment(segments, subDirName);
-        if (subDirIdx >= 0 && subDirIdx + 2 <= segments.size())
+        if (segments.size() >= 5 && SRC_FOLDER.equals(segments.get(0))
+            && subDirName.equals(segments.get(3)))
         {
-            return joinSegments(segments, 1, subDirIdx + 2);
+            return joinSegments(segments, 1, 5);
         }
         return null;
     }
@@ -109,15 +109,18 @@ public final class EmfStorageRelativePath
             return null;
         }
         List<String> segments = splitPath(rel);
-        for (String subDir : new String[] { FORMS_DIR, COMMANDS_DIR, TEMPLATES_DIR })
+        String name = ObjectFileIndex.metadataName(eObject);
+        // A nested subsystem has its own directory below its parent subsystem.
+        if (segments.size() >= 4 && SRC_FOLDER.equals(segments.get(0)) && name != null)
         {
-            int subDirIdx = indexOfSegment(segments, subDir);
-            if (subDirIdx >= 1)
+            int last = segments.size() - 1;
+            if ((name + ".mdo").equalsIgnoreCase(segments.get(last))
+                && name.equalsIgnoreCase(segments.get(last - 1)))
             {
-                return joinSegments(segments, 1, subDirIdx);
+                return joinSegments(segments, 1, last);
             }
         }
-        if (segments.size() >= 3)
+        if (segments.size() >= 3 && SRC_FOLDER.equals(segments.get(0)))
         {
             return joinSegments(segments, 1, 3);
         }
@@ -181,7 +184,10 @@ public final class EmfStorageRelativePath
                 {
                     return rel;
                 }
-                String collection = MetadataCollectionDirs.dirForObjectType(current.eClass().getName());
+                String collection = current.eContainingFeature() != null
+                    && current.eContainer() instanceof com._1c.g5.v8.dt.metadata.mdclass.Configuration
+                    ? MetadataCollectionDirs.dirForFeatureName(current.eContainingFeature().getName())
+                    : MetadataCollectionDirs.dirForObjectType(current.eClass().getName());
                 String name = ObjectFileIndex.metadataName(current);
                 if (collection != null && name != null && !name.isBlank())
                 {
@@ -264,28 +270,30 @@ public final class EmfStorageRelativePath
     private static IProject getProject(EObject eObject)
     {
         URI uri = resourceUri(eObject);
-        if (uri == null)
+        String platform = uri == null ? null : uri.toPlatformString(true);
+        if (platform != null)
         {
-            return null;
+            String[] segments = platform.split("/");
+            if (segments.length >= 2)
+            {
+                IProject project = ResourcesPlugin.getWorkspace().getRoot().getProject(segments[1]);
+                if (project.exists())
+                {
+                    return project;
+                }
+            }
         }
-        String platform = uri.toPlatformString(true);
-        if (platform == null)
+        var activator = ru.cursor.edt.copypath.ui.internal.Activator.getDefault();
+        if (activator != null && activator.getResourceLookup() != null && eObject != null)
         {
-            return null;
+            return activator.getResourceLookup().getProject(eObject);
         }
-        String[] segments = platform.split("/"); //$NON-NLS-1$
-        if (segments.length < 2)
-        {
-            return null;
-        }
-        String projectName = segments[1];
-        IProject project = ResourcesPlugin.getWorkspace().getRoot().getProject(projectName);
-        return project.exists() ? project : null;
+        return null;
     }
 
     private static URI resourceUri(EObject eObject)
     {
-        Resource resource = eObject.eResource();
+        Resource resource = eObject == null ? null : eObject.eResource();
         return resource != null ? resource.getURI() : null;
     }
 

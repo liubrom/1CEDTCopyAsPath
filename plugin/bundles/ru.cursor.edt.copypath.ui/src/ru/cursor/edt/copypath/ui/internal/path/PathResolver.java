@@ -399,8 +399,9 @@ public final class PathResolver
         {
             return folderPath(metadataRoot);
         }
-        java.nio.file.Path parent = java.nio.file.Path.of(metadataFile).getParent();
-        return parent != null ? parent.toString() : null;
+        java.nio.file.Path path = java.nio.file.Path.of(metadataFile);
+        java.nio.file.Path folder = Files.isDirectory(path) ? path : path.getParent();
+        return folder != null ? folder.toString() : null;
     }
 
     public static String moduleLabelFromPath(String path)
@@ -601,7 +602,7 @@ public final class PathResolver
         {
             return null;
         }
-        return resolveProjectPath(eObject, rel);
+        return resolveResourcePath(eObject, new Path(rel));
     }
 
     private static boolean isOwnerMetadataPath(EObject child, String candidate)

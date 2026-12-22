@@ -1,5 +1,5 @@
 param(
-    [string]$BaseVersion = "1.1.0",
+    [string]$BaseVersion = "1.2.0",
     [string]$Version = "",
     [switch]$Release,
     [switch]$PublishDocs,
@@ -70,7 +70,9 @@ Remove-Item -Recurse -Force $bin -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $bin | Out-Null
 
 $sources = Get-ChildItem $src -Recurse -Filter "*.java" | ForEach-Object { $_.FullName }
-& (Join-Path $PSScriptRoot "generate-icons.ps1") | Out-Null
+if (-not (Test-Path (Join-Path $bundleRoot "icons/copy-as-path.png")) -or -not (Test-Path (Join-Path $bundleRoot "icons/copy-as-path@2x.png"))) {
+    & (Join-Path $PSScriptRoot "generate-icons.ps1") | Out-Null
+}
 & javac -encoding UTF-8 -source 17 -target 17 -cp ($classpath -join ";") -d $bin $sources
 if ($LASTEXITCODE -ne 0) { throw "javac failed" }
 
@@ -128,7 +130,7 @@ Remove-Item -Recurse -Force $distRepo -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $dist, $distRepo | Out-Null
 Copy-Item -Path (Join-Path $repo "*") -Destination $distRepo -Recurse -Force
 
-$zipFileName = if ($Release) { "copy-as-path-plugin-1.01.zip" } else { "copy-as-path-plugin-$Version.zip" }
+$zipFileName = "copy-as-path-plugin-$Version.zip"
 $zipPath = Join-Path $dist $zipFileName
 $asciiZip = Join-Path $p2Root $zipFileName
 & (Join-Path $PSScriptRoot "pack-p2-zip.ps1") -SourceDir $repo -ZipPath $asciiZip

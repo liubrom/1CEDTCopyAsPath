@@ -1,16 +1,20 @@
 package ru.cursor.edt.copypath.ui.internal.path;
 
 import com._1c.g5.v8.dt.bsl.model.Module;
+import com._1c.g5.v8.dt.metadata.mdclass.CommonForm;
+import com._1c.g5.v8.dt.metadata.mdclass.CommonModule;
 import org.eclipse.emf.ecore.EObject;
 
 import ru.cursor.edt.copypath.ui.internal.Messages;
-import ru.cursor.edt.copypath.ui.internal.debug.CopyPathDebugLog;
 import ru.cursor.edt.copypath.ui.internal.path.MenuEntry.MenuGroup;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Строит пункты меню на основе фактического списка файлов объекта метаданных.
@@ -18,6 +22,7 @@ import java.util.Map;
 public final class PathCatalogBuilder
 {
     private final List<MenuEntry> entries = new ArrayList<>();
+    private final Set<Path> addedPaths = new HashSet<>();
 
     /**
      * Быстрая проверка для {@code PropertyTester} без полного сканирования дерева файлов.
@@ -33,15 +38,14 @@ public final class PathCatalogBuilder
             case METADATA_COLLECTION_FOLDER -> NavigatorAdapterSupport.isMetadataCollectionFolderAdapter(selection.getSource())
                 && NavigatorAdapterSupport.collectionFolderPath(selection.getSource()) != null;
             case METADATA_ROOT -> {
-                String folder = ObjectFileIndex.locateOwnerObjectFolder(selection.getEObject());
-                yield MetadataObjectFolderLocator.isObjectRootFolder(folder);
+                yield ObjectFileIndex.locateOwnerObjectFolder(selection.getEObject()) != null;
             }
-            case FORM -> hasSubElementFolder(selection.getEObject(), MetadataCollectionDirs.FORMS);
-            case COMMAND -> hasSubElementFolder(selection.getEObject(), MetadataCollectionDirs.COMMANDS);
-            case TEMPLATE -> hasSubElementFolder(selection.getEObject(), MetadataCollectionDirs.TEMPLATES);
+            case FORM -> subElementFolder(selection.getEObject(), MetadataCollectionDirs.FORMS) != null;
+            case COMMAND -> subElementFolder(selection.getEObject(), MetadataCollectionDirs.COMMANDS) != null;
+            case TEMPLATE -> subElementFolder(selection.getEObject(), MetadataCollectionDirs.TEMPLATES) != null;
             case MODULE -> {
                 String path = PathResolver.moduleAbsolutePath((Module)selection.getEObject());
-                yield path != null && !path.isBlank();
+                yield path != null && !path.isBlank() && Files.isRegularFile(Path.of(path));
             }
             default -> false;
         };
@@ -50,6 +54,7 @@ public final class PathCatalogBuilder
     public List<MenuEntry> build(MetadataSelectionResolver.ResolvedSelection selection)
     {
         entries.clear();
+        addedPaths.clear();
         if (selection == null)
         {
             return List.of();
@@ -80,20 +85,34 @@ public final class PathCatalogBuilder
         return List.copyOf(entries);
     }
 
-    private static boolean hasSubElementFolder(EObject subElement, String subDirName)
+    private static String subElementFolder(EObject subElement, String subDirName)
     {
         EObject owner = ObjectFileIndex.findOwnerMetadataObject(subElement);
         String name = ObjectFileIndex.metadataName(subElement);
-        if (owner == null || name == null || name.isBlank())
+        if (name == null || name.isBlank())
         {
-            return false;
+            return null;
         }
-        String objectFolder = ObjectFileIndex.locateOwnerObjectFolder(owner);
-        if (objectFolder == null)
+        if (owner != null)
         {
-            return false;
+            String folder = ObjectFileIndex.findSubElementFolderPath(
+                ObjectFileIndex.locateOwnerObjectFolder(owner), subDirName, name);
+            if (folder != null)
+            {
+                return folder;
+            }
         }
-        return ObjectFileIndex.findSubElementFolderPath(objectFolder, subDirName, name) != null;
+        // An indexed child can be detached from its owner in a lazy-loaded model.
+        String fromStorage = EmfStorageRelativePath.elementFolderAbsolute(subElement, subDirName);
+        if (fromStorage != null)
+        {
+            Path folder = Path.of(fromStorage);
+            if (Files.isDirectory(folder) && name.equalsIgnoreCase(folder.getFileName().toString()))
+            {
+                return folder.toString();
+            }
+        }
+        return null;
     }
 
     private void buildMetadataCollectionFolder(MetadataSelectionResolver.ResolvedSelection selection)
@@ -108,7 +127,7 @@ public final class PathCatalogBuilder
 
     private void buildMetadataRoot(EObject root)
     {
-        ObjectFileIndex index = ObjectFileIndex.scanCached(ObjectFileIndex.locateOwnerObjectFolder(root));
+        ObjectFileIndex index = ObjectFileIndex.scan(ObjectFileIndex.locateOwnerObjectFolder(root));
         if (index.isEmpty())
         {
             return;
@@ -116,12 +135,12 @@ public final class PathCatalogBuilder
         addPath(Messages.Entry_objectFolder, index.getObjectFolder(), MenuGroup.FOLDER_AND_MODULES);
         for (Map.Entry<String, String> module : index.getRootModules().entrySet())
         {
-            addPath(resolveRootModuleLabel(module.getKey()), module.getValue(), MenuGroup.FOLDER_AND_MODULES);
+            addPath(resolveRootModuleLabel(root, module.getKey()), module.getValue(), MenuGroup.FOLDER_AND_MODULES);
         }
-        if (index.getMetadataFile() != null)
+        addMetadataFile(index.getMetadataFile());
+        for (String file : index.getOtherRootFiles())
         {
-            String ext = extensionOf(index.getMetadataFile());
-            addPath(Messages.metadataFile(ext), index.getMetadataFile(), MenuGroup.METADATA);
+            addPath(Path.of(file).getFileName().toString(), file, MenuGroup.METADATA);
         }
         for (Map.Entry<String, String> form : index.getFormFolders().entrySet())
         {
@@ -135,107 +154,55 @@ public final class PathCatalogBuilder
         {
             addPath(Messages.template(template.getKey()), template.getValue(), MenuGroup.TEMPLATES);
         }
-        if (!index.getAllFiles().isEmpty())
+        if (index.hasMoreThanMetadataFile())
         {
-            entries.add(MenuEntry.action(Messages.Entry_allObjectFiles, index.getAllFiles(), MenuGroup.ALL_FILES));
+            entries.add(MenuEntry.action(Messages.Entry_allObjectFiles, index::getAllFiles, MenuGroup.ALL_FILES));
         }
     }
 
     private void buildForm(EObject formObject)
     {
-        buildSubElement(formObject, MetadataCollectionDirs.FORMS, Messages.Entry_formFolder,
-            Messages.Entry_formModule, "Module.bsl", ".form", true); //$NON-NLS-1$ //$NON-NLS-2$
+        String folder = subElementFolder(formObject, MetadataCollectionDirs.FORMS);
+        addPath(Messages.Entry_formFolder, folder, MenuGroup.FOLDER_AND_MODULES);
+        addPath(Messages.Entry_formModule, ObjectFileIndex.findFileInFolder(folder, "Module.bsl"),
+            MenuGroup.FOLDER_AND_MODULES);
+        String metadata = ObjectFileIndex.findFileInFolder(folder, "Form.form");
+        addMetadataFile(metadata != null ? metadata : ObjectFileIndex.findFileEndingWith(folder, ".form"));
     }
 
     private void buildCommand(EObject commandObject)
     {
-        buildSubElement(commandObject, MetadataCollectionDirs.COMMANDS, Messages.Entry_commandFolder,
-            Messages.Entry_commandModule, "CommandModule.bsl", null, false); //$NON-NLS-1$
+        String folder = subElementFolder(commandObject, MetadataCollectionDirs.COMMANDS);
+        addPath(Messages.Entry_commandFolder, folder, MenuGroup.FOLDER_AND_MODULES);
+        addPath(Messages.Entry_commandModule, ObjectFileIndex.findFileInFolder(folder, "CommandModule.bsl"),
+            MenuGroup.FOLDER_AND_MODULES);
     }
 
     private void buildTemplate(EObject templateObject)
     {
-        buildSubElement(templateObject, MetadataCollectionDirs.TEMPLATES, Messages.Entry_templateFolder,
-            null, null, null, false);
+        String folder = subElementFolder(templateObject, MetadataCollectionDirs.TEMPLATES);
+        addPath(Messages.Entry_templateFolder, folder, MenuGroup.FOLDER_AND_MODULES);
+        for (String file : ObjectFileIndex.directFiles(folder))
+        {
+            addPath(Path.of(file).getFileName().toString(), file, MenuGroup.METADATA);
+        }
     }
 
-    private void buildSubElement(EObject subElement, String subDirName, String folderLabel,
-        String moduleLabel, String moduleFileName, String metadataSuffix, boolean metadataFromIndex)
+    private void addMetadataFile(String file)
     {
-        EObject owner = ObjectFileIndex.findOwnerMetadataObject(subElement);
-        String elementName = ObjectFileIndex.metadataName(subElement);
-        if (owner == null || elementName == null || elementName.isBlank())
+        if (file != null)
         {
-            return;
-        }
-        String objectFolder = ObjectFileIndex.locateOwnerObjectFolder(owner);
-        CopyPathDebugLog.log("buildSubElement", "subDir=" + subDirName //$NON-NLS-1$ //$NON-NLS-2$
-            + ", owner=" + CopyPathDebugLog.describe(owner) + ", name=" + elementName); //$NON-NLS-1$ //$NON-NLS-2$
-        if (objectFolder == null)
-        {
-            return;
-        }
-        String elementFolder = ObjectFileIndex.findSubElementFolderPath(objectFolder, subDirName, elementName);
-        if (elementFolder == null)
-        {
-            ObjectFileIndex index = ObjectFileIndex.scanCached(objectFolder);
-            elementFolder = switch (subDirName)
-            {
-                case MetadataCollectionDirs.FORMS -> index.findFormFolder(elementName);
-                case MetadataCollectionDirs.COMMANDS -> index.findCommandFolder(elementName);
-                case MetadataCollectionDirs.TEMPLATES -> index.findTemplateFolder(elementName);
-                default -> null;
-            };
-        }
-        if (elementFolder == null)
-        {
-            return;
-        }
-        addPath(folderLabel, elementFolder, MenuGroup.FOLDER_AND_MODULES);
-        if (moduleLabel != null)
-        {
-            ObjectFileIndex index = ObjectFileIndex.scanCached(objectFolder);
-            String module = switch (subDirName)
-            {
-                case MetadataCollectionDirs.FORMS -> index.findFormModuleFile(elementFolder);
-                case MetadataCollectionDirs.COMMANDS -> index.findCommandModuleFile(elementFolder);
-                default -> null;
-            };
-            if (module == null && moduleFileName != null)
-            {
-                module = ObjectFileIndex.findFileInFolder(elementFolder, moduleFileName);
-            }
-            addPath(moduleLabel, module, MenuGroup.FOLDER_AND_MODULES);
-        }
-        String metadata = null;
-        if (metadataSuffix != null)
-        {
-            ObjectFileIndex index = ObjectFileIndex.scanCached(objectFolder);
-            if (metadataFromIndex && MetadataCollectionDirs.FORMS.equals(subDirName))
-            {
-                metadata = index.findFormMetadataFile(elementFolder);
-            }
-            if (metadata == null)
-            {
-                metadata = ObjectFileIndex.findFileEndingWith(elementFolder, metadataSuffix);
-            }
-            if (metadata == null && MetadataCollectionDirs.TEMPLATES.equals(subDirName))
-            {
-                metadata = index.findTemplateMetadataFile(elementFolder);
-            }
-            if (metadata != null)
-            {
-                addPath(Messages.metadataFile(extensionOf(metadata)), metadata, MenuGroup.METADATA);
-            }
+            addPath(Messages.metadataFile(extensionOf(file)), file, MenuGroup.METADATA);
         }
     }
 
     private void buildModule(Module module)
     {
-        addPath(resolveModuleLabel(module), PathResolver.moduleAbsolutePath(module), MenuGroup.FOLDER_AND_MODULES);
+        String path = PathResolver.moduleAbsolutePath(module);
+        addPath(resolveModuleLabel(module, path), path, MenuGroup.FOLDER_AND_MODULES);
     }
 
-    private String resolveRootModuleLabel(String fileName)
+    private String resolveRootModuleLabel(EObject root, String fileName)
     {
         String stem = Path.of(fileName).getFileName().toString();
         int dot = stem.lastIndexOf('.');
@@ -248,14 +215,18 @@ public final class PathCatalogBuilder
             case "ObjectModule" -> Messages.Entry_objectModule; //$NON-NLS-1$
             case "ManagerModule" -> Messages.Entry_managerModule; //$NON-NLS-1$
             case "RecordSetModule" -> Messages.Entry_recordSetModule; //$NON-NLS-1$
-            case "ValueManagerModule" -> Messages.Entry_objectModule; //$NON-NLS-1$
-            default -> Messages.Entry_module;
+            case "ValueManagerModule" -> fileName;
+            case "CommandModule" -> Messages.Entry_commandModule;
+            case "Module" -> root instanceof CommonForm
+                ? Messages.Entry_formModule
+                : root instanceof CommonModule
+                    ? Messages.Entry_commonModule : fileName; //$NON-NLS-1$
+            default -> fileName;
         };
     }
 
-    private String resolveModuleLabel(Module module)
+    private String resolveModuleLabel(Module module, String path)
     {
-        String path = PathResolver.moduleAbsolutePath(module);
         String kind = PathResolver.moduleLabelFromPath(path);
         if (kind == null)
         {
@@ -267,7 +238,8 @@ public final class PathCatalogBuilder
             case "manager" -> Messages.Entry_managerModule; //$NON-NLS-1$
             case "recordSet" -> Messages.Entry_recordSetModule; //$NON-NLS-1$
             case "command" -> Messages.Entry_commandModule; //$NON-NLS-1$
-            case "form" -> Messages.Entry_formModule; //$NON-NLS-1$
+            case "form" -> module.eContainer() instanceof CommonModule
+                ? Messages.Entry_commonModule : Messages.Entry_formModule; //$NON-NLS-1$
             default -> Messages.Entry_module;
         };
     }
@@ -280,9 +252,14 @@ public final class PathCatalogBuilder
 
     private void addPath(String label, String path, MenuGroup group)
     {
-        if (path != null && !path.isBlank())
+        if (path == null || path.isBlank())
         {
-            entries.add(MenuEntry.action(label, path, group));
+            return;
+        }
+        Path candidate = Path.of(path).toAbsolutePath().normalize();
+        if (Files.exists(candidate) && addedPaths.add(candidate))
+        {
+            entries.add(MenuEntry.action(label, candidate.toString(), group));
         }
     }
 }
